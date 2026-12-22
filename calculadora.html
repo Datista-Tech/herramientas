@@ -106,6 +106,10 @@
         <label>Precio de venta (€)<input id="venta" type="number" min="0" step="1000" placeholder="300000"></label>
         <label>Fecha prevista de venta<input id="fechaVenta" type="date"></label>
       </div>
+      <div class="row">
+        <label>¿Dónde está la vivienda?<select id="territorio"><option value="comun">Resto de España</option><option value="navarra">Navarra</option></select><small>País Vasco: aún no disponible</small></label>
+        <div></div>
+      </div>
     </div>
 
     <div class="card">
@@ -175,7 +179,8 @@
         <summary>Cómo se calcula</summary>
         <p><b>Plusvalía municipal:</b> se calculan los dos métodos y se toma el más barato. Método objetivo: valor catastral del suelo × coeficiente según los años completos de propiedad (coeficientes máximos vigentes desde el 1-12-2026, Real Decreto-ley 29/2026) × tipo del ayuntamiento. Método real: (precio de venta − precio de compra) × proporción del suelo en el valor catastral × tipo. Si se vende sin ganancia, no hay plusvalía.</p>
         <p><b>IRPF:</b> ganancia = (venta − gastos de la venta − plusvalía municipal) − (compra + gastos de la compra + reformas). Se reparte entre los propietarios y a cada parte se le aplica la escala del ahorro de 2026: 19 % hasta 6.000 €, 21 % hasta 50.000 €, 23 % hasta 200.000 €, 27 % hasta 300.000 € y 30 % a partir de ahí. Exenta la parte de los mayores de 65 si es su vivienda habitual, y la parte proporcional que se reinvierta en otra vivienda habitual.</p>
-        <p><b>No contempla:</b> País Vasco y Navarra (tienen su propio IRPF); compras anteriores a 1995 (coeficientes de abatimiento); viviendas alquiladas (amortizaciones); herencias y donaciones (valor declarado); coeficientes de plusvalía menores aprobados por tu ayuntamiento; otras rentas del ahorro del propietario en el mismo año.</p>
+        <p><b>Navarra:</b> coeficientes de la plusvalía de la Ley Foral 17/2025, en vigor desde el 1-1-2026, y escala del ahorro navarra: 20 % hasta 6.000 €, 22 % hasta 10.000 €, 24 % hasta 15.000 €, 26 % hasta 200.000 €, 27 % hasta 300.000 € y 28 % a partir de ahí. No aplica las exenciones por edad ni por reinversión, que en Navarra tienen reglas propias.</p>
+        <p><b>No contempla:</b> País Vasco (tiene su propio IRPF y su propia plusvalía); compras anteriores a 1995 (coeficientes de abatimiento); viviendas alquiladas (amortizaciones); herencias y donaciones (valor declarado); coeficientes de plusvalía menores aprobados por tu ayuntamiento; otras rentas del ahorro del propietario en el mismo año.</p>
       </details>
     </div>
   </aside>
@@ -191,11 +196,16 @@
 // Coeficientes máximos art. 107.4 TRLRHL desde el 1-12-2026 (RDL 29/2026). Índice = años completos; 20 = 20 o más.
 const COEF = [0.17,0.16,0.16,0.17,0.17,0.19,0.21,0.23,0.24,0.25,0.22,0.18,0.14,0.12,0.11,0.11,0.11,0.11,0.13,0.20,0.30];
 const ESCALA_AHORRO = [[6000,0.19],[50000,0.21],[200000,0.23],[300000,0.27],[Infinity,0.30]];
+// Navarra. Coeficientes máximos art. 175.2 Ley Foral 2/1995 de Haciendas Locales, según la Ley Foral 17/2025 (BOE-A-2026-3910), desde el 1-1-2026.
+const COEF_NAV = [0.06,0.16,0.13,0.26,0.35,0.37,0.35,0.41,0.47,0.52,0.58,0.53,0.42,0.37,0.31,0.26,0.25,0.15,0.06,0.06,0.16];
+// Navarra. Escala de la base liquidable especial del ahorro, art. 60 TRLF IRPF, según la Ley Foral 36/2022 (BOE-A-2023-3349), desde el 1-1-2023; sin cambios en las leyes forales 22/2023, 20/2024 y 17/2025.
+const ESCALA_AHORRO_NAV = [[6000,0.20],[10000,0.22],[15000,0.24],[200000,0.26],[300000,0.27],[Infinity,0.28]];
 
-function cuotaAhorro(base){
+function cuotaAhorro(base, escala){
+  escala = escala || ESCALA_AHORRO;
   if(!(base>0)) return 0;
   let cuota=0, desde=0;
-  for(const [hasta,tipo] of ESCALA_AHORRO){
+  for(const [hasta,tipo] of escala){
     if(base>desde){ cuota += (Math.min(base,hasta)-desde)*tipo; }
     desde=hasta;
   }
@@ -210,10 +220,11 @@ function periodo(fCompra, fVenta){
   return {anios:Math.floor(meses/12), meses};
 }
 
-function coeficiente(p){
-  if(p.anios>=20) return COEF[20];
-  if(p.anios>=1) return COEF[p.anios];
-  return COEF[0]*p.meses/12; // menos de un año: prorrateo por meses completos
+function coeficiente(p, tabla){
+  const C = tabla || COEF;
+  if(p.anios>=20) return C[20];
+  if(p.anios>=1) return C[p.anios];
+  return C[0]*p.meses/12; // menos de un año: prorrateo por meses completos
 }
 
 function calcular(d){
@@ -224,7 +235,8 @@ function calcular(d){
   // Gastos de la venta
   r.comision=d.venta*d.comisionPct/100*(d.iva?1.21:1);
   // Plusvalía municipal
-  r.coef=coeficiente(p);
+  const nav = d.territorio==='navarra';
+  r.coef=coeficiente(p, nav?COEF_NAV:COEF);
   if(d.vcSuelo>0){
     const baseObj=d.vcSuelo*r.coef;
     let baseReal=null;
@@ -245,9 +257,9 @@ function calcular(d){
   r.irpf=0; r.exento=0;
   if(r.ganancia>0){
     const n=d.titulares, g=r.ganancia/n;
-    const k=d.habitual?Math.min(d.mayores65,n):0;
+    const k=(d.habitual && !nav)?Math.min(d.mayores65,n):0;
     let ratioReinv=0;
-    if(d.habitual && d.reinversion>0){
+    if(d.habitual && d.reinversion>0 && !nav){
       const obtenido=Math.max(vt-d.hipoteca,1);
       ratioReinv=Math.min(1,d.reinversion/obtenido);
     }
@@ -256,13 +268,14 @@ function calcular(d){
       if(i<k){ gravable=0; }
       else if(ratioReinv>0){ gravable=g*(1-ratioReinv); }
       r.exento+=g-gravable;
-      r.irpf+=cuotaAhorro(gravable);
+      r.irpf+=cuotaAhorro(gravable, nav?ESCALA_AHORRO_NAV:ESCALA_AHORRO);
     }
   }
   r.neto=d.venta-r.comision-r.plusvalia-d.otrosVenta-r.irpf-d.hipoteca;
   if(r.neto<0) r.avisos.push('Con estos datos la venta no cubre la hipoteca y los gastos.');
   if(d.fechaCompra.y<1995) r.avisos.push('Compra anterior a 1995: pueden aplicarse coeficientes de abatimiento que reducen el IRPF. Consulta a un asesor.');
-  if(d.habitual && d.reinversion>0) r.avisos.push('Reinversión: cálculo aproximado. La parte exenta depende de cómo se financie la nueva compra.');
+  if(nav && d.habitual && (d.mayores65>0 || d.reinversion>0)) r.avisos.push('Navarra: no se aplican las exenciones por edad ni por reinversión, porque allí tienen reglas propias. El IRPF real puede ser menor: confírmalo con un gestor.');
+  if(d.habitual && d.reinversion>0 && !nav) r.avisos.push('Reinversión: cálculo aproximado. La parte exenta depende de cómo se financie la nueva compra.');
   return r;
 }
 
@@ -293,7 +306,7 @@ if (typeof document !== 'undefined') {
       gastosCompra:num('gastosCompra'),mejoras:num('mejoras'),vcTotal:num('vcTotal'),vcSuelo:num('vcSuelo'),
       tipoPlusvalia:Math.min(num('tipoPlusvalia'),30),comisionPct:num('comision'),iva:$('ivaComision').checked,
       otrosVenta:num('otrosVenta'),hipoteca:num('hipoteca'),titulares:parseInt($('titulares').value),
-      habitual:$('habitual').value==='si',mayores65:parseInt($('mayores65').value)||0,reinversion:num('reinversion')};
+      habitual:$('habitual').value==='si',territorio:$('territorio').value,mayores65:parseInt($('mayores65').value)||0,reinversion:num('reinversion')};
     if(!d.venta||!d.compra||!d.fechaVenta||!d.fechaCompra){
       $('neto').textContent='—'; $('desglose').innerHTML='<tr><td>Rellena el precio de venta, el de compra y las fechas.</td></tr>'; $('avisos').innerHTML=''; $('resumenBody').innerHTML=''; return;
     }
@@ -314,6 +327,7 @@ if (typeof document !== 'undefined') {
     $('avisos').innerHTML=r.avisos.map(a=>`<div class="alert">${a}</div>`).join('');
     $('resumenBody').innerHTML=
       fila('Fecha del cálculo',fmtF(d.fechaVenta))+
+      (d.territorio==='navarra'?fila('Vivienda en','Navarra'):'')+
       fila('Precio de compra',eur(d.compra)+' ('+fmtF(d.fechaCompra)+')')+
       fila('Gastos de compra y reformas',eur(d.gastosCompra+d.mejoras))+
       fila('Propietarios',d.titulares+(d.habitual?' · vivienda habitual':''));
